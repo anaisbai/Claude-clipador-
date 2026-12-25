@@ -190,4 +190,67 @@ class RecorderService : Service() {
                 synchronized(lock) {
                     queue.addLast(Sample(bytes, info.presentationTimeUs, info.flags))
                     // 3s de folga para sempre haver um quadro-chave antes do corte
-                    while (info.presentationTimeUs - queue.first()
+                                        while (info.presentationTimeUs - queue.first().pts > window + 3_000_000) queue.removeFirst()
+                }
+            }
+            codec.releaseOutputBuffer(index, false)
+        }
+    }
+
+    // Copia o buffer sem limpar: a gravação continua
+    private fun save() {
+        var v: List<Sample> = emptyList()
+        var a: List<Sample> = emptyList()
+        var vf: MediaFormat? = null
+        var af: MediaFormat? = null
+        synchronized(lock) {
+            v = video.toList(); a = audio.toList(); vf = videoFormat; af = audioFormat
+        }
+        val videoF = vf
+        if (v.isEmpty() || videoF == null) { toast("Ainda não há vídeo para salvar"); return }
+        val cut = v.last().pts - window
+        val isKey = { s: Sample -> s.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0 }
+        var start = v.indexOfLast { isKey(it) && it.pts <= cut }
+        if (start < 0) start = v.indexOfFirst(isKey)
+        if (start < 0) return
+        val base = v[start].pts
+
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, "clipe_${System.currentTimeMillis()}.mp4")
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/ClaudeClipador")
+        }
+        try {
+            val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)!!
+            contentResolver.openFileDescriptor(uri, "rw")!!.use { fd ->
+                val muxer = MediaMuxer(fd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                val vt = muxer.addTrack(videoF)
+                val audioF = af
+                val at = if (audioF != null) muxer.addTrack(audioF) else -1
+                muxer.start()
+                fun write(track: Int, s: Sample) {
+                    val info = MediaCodec.BufferInfo()
+                    info.set(0, s.data.size, s.pts - base, s.flags)
+                    muxer.writeSampleData(track, java.nio.ByteBuffer.wrap(s.data), info)
+                }
+                for (k in start until v.size) write(vt, v[k])
+                if (at >= 0) a.filter { it.pts >= base }.forEach { write(at, it) }
+                muxer.stop()
+                muxer.release()
+            }
+            toast("Clipe salvo em Movies/ClaudeClipador")
+        } catch (e: Exception) {
+            toast("Erro ao salvar: ${e.message}")
+        }
+    }
+
+    override fun onDestroy() {
+        running = false
+        threads.forEach { it.join(1000) }
+        display?.release()
+        records.forEach { it.release() }
+        listOfNotNull(videoCodec, audioCodec).forEach { it.release() }
+        projection?.stop()
+        super.onDestroy()
+    }
+}
