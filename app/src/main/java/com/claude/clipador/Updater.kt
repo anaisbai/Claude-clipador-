@@ -13,45 +13,60 @@ import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import org.json.JSONArray
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
 object Updater {
-    private const val API = "https://kkiqfepxrkdjkjknnjoz.supabase.co/rest/v1/app_version?select=*&id=eq.1"
+    private const val API = "https://kkiqfepxrkdjkjknnjoz.supabase.co/rest/v1/"
     private const val KEY = "sb_publishable_Dame9qzZt-41FOlDOVPKLA_shg1XiRS"
     private const val ACTION = "com.claude.clipador.INSTALL"
 
-    @Volatile var blocked = false
-        private set
     private var dialog: AlertDialog? = null
     @Volatile private var downloading = false
     private var registered = false
 
-    @Suppress("DEPRECATION")
-    private fun installed(c: Context) =
-        c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode
+    private fun prefs(c: Context) = c.getSharedPreferences("controle", Context.MODE_PRIVATE)
 
-    // sem internet, o app abre normalmente
-    fun check(a: Activity) = thread {
-        try {
-            val con = URL(API).openConnection() as HttpURLConnection
-            con.connectTimeout = 8000
-            con.readTimeout = 8000
-            con.setRequestProperty("apikey", KEY)
-            val row = JSONArray(con.inputStream.bufferedReader().use { it.readText() }).getJSONObject(0)
-            val url = row.getString("apk_url")
-            blocked = row.getLong("version_code") > installed(a) && url.startsWith("https://")
-            if (blocked) a.runOnUiThread { show(a, url, row.getString("version_name"), row.getString("notes")) }
-        } catch (_: Exception) { }
+    // Fica salvo no aparelho: vale mesmo sem internet
+    fun outdated(c: Context) =
+        prefs(c).getLong("versao", 0) > c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode
+
+    fun maintenance(c: Context) = prefs(c).getBoolean("manutencao", false)
+
+    private fun row(table: String): JSONObject {
+        val con = URL(API + table + "?select=*&id=eq.1").openConnection() as HttpURLConnection
+        con.connectTimeout = 8000
+        con.readTimeout = 8000
+        con.useCaches = false
+        con.setRequestProperty("apikey", KEY)
+        return JSONArray(con.inputStream.bufferedReader().use { it.readText() }).getJSONObject(0)
     }
 
-    private fun show(a: Activity, url: String, name: String, notes: String) {
-        if (a.isFinishing || a.isDestroyed || dialog?.isShowing == true) return
+    fun check(a: Activity, done: () -> Unit) = thread {
+        try {
+            val status = row("app_control").getString("status").trim()
+            prefs(a).edit().putBoolean("manutencao", !status.equals("active", true)).apply()
+        } catch (_: Exception) { }
+        try {
+            val v = row("app_version")
+            prefs(a).edit().putLong("versao", v.getLong("version_code"))
+                .putString("url", v.getString("apk_url"))
+                .putString("nome", v.getString("version_name"))
+                .putString("notas", v.getString("notes")).apply()
+        } catch (_: Exception) { }
+        a.runOnUiThread { if (!a.isFinishing && !a.isDestroyed) done() }
+    }
+
+    fun show(a: Activity) {
+        if (dialog?.isShowing == true) return
+        val p = prefs(a)
+        val url = p.getString("url", "")!!
+        if (!url.startsWith("https://")) return
         val d = AlertDialog.Builder(a)
-            .setTitle("Atualização $name disponível")
-            .setMessage(notes.ifBlank { "Atualize para continuar usando o app." })
-            .setCancelable(false)
+            .setTitle("Atualização ${p.getString("nome", "")} disponível")
+            .setMessage(p.getString("notas", "")!!.ifBlank { "Atualize para continuar usando o app." })
             .setPositiveButton("Atualizar", null)
             .show()
         dialog = d
