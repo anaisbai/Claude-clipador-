@@ -9,7 +9,7 @@ android {
         applicationId = "com.claude.clipador"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
+        versionCode = 3
         versionName = "2.1"
     }
     signingConfigs {
