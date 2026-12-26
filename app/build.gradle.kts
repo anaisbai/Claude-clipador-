@@ -9,8 +9,16 @@ android {
         applicationId = "com.claude.clipador"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
+    }
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file(System.getenv("KEYSTORE_FILE") ?: "clipador.jks")
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = "clipador"
+            keyPassword = System.getenv("KEYSTORE_PASSWORD")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
