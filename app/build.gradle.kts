@@ -9,8 +9,12 @@ android {
         applicationId = "com.claude.clipador"
         minSdk = 29
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.2"
+        versionCode = 5
+        versionName = "2.3"
+        // usa icone.png da raiz do repositório, se existir
+        val icone = rootProject.file("icone.png")
+        if (icone.exists()) icone.copyTo(file("src/main/res/drawable-nodpi/icone.png"), overwrite = true)
+        manifestPlaceholders["appIcon"] = if (icone.exists()) "@drawable/icone" else "@android:drawable/sym_def_app_icon"
     }
     signingConfigs {
         getByName("debug") {
